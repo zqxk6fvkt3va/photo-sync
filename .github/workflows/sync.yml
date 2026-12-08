@@ -1,0 +1,45 @@
+name: photo-sync
+
+on:
+  schedule:
+    - cron: "15 * * * *"     # hourly at :15, clear of the other two repos
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: photo-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install deps
+        run: pip install --quiet -r requirements.txt
+
+      - name: Run
+        env:
+          TORR_BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+          TORR_OWNER_ID: ${{ secrets.OWNER_ID }}
+          VIPER_CHAT_ID: ${{ secrets.OWNER_ID }}
+          GH_PAT: ${{ secrets.STATE_TOKEN }}
+          TG_AS_DOCUMENT: "1"    # originals stay bit-identical
+          VIPER_MAX_THREADS: "1"
+        working-directory: scripts
+        run: |
+          set +e
+          python viper_monitor.py; echo "exit=$?"
