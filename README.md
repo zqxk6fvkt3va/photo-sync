@@ -9,3 +9,5 @@ resolution, not a thumbnail).
 - `scripts/_gh_state.py` - seen-set in `state/`, hashed ids only
 
 Secrets: `BOT_TOKEN`, `OWNER_ID`, `STATE_TOKEN` (Contents: read & write).
+
+<!-- 2026-12-08T11:59:49Z -->
