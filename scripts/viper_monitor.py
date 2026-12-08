@@ -91,6 +91,9 @@ def forum_threads(s):
         tid, title = m.group(1), re.sub(r"<[^>]+>", "", m.group(2)).strip()
         if not title or tid in seen:
             continue
+        # the forum pins announcement threads at the top; they hold no photos
+        if re.search(r"guidelines|rules|announcement|please read", title, re.I):
+            continue
         seen.add(tid)
         out.append((tid, esc(title)))
     return out
