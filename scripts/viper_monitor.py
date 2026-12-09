@@ -35,8 +35,13 @@ from _tg import tg
 
 FORUM = "https://vipergirls.to/forums/303-Artistic-Photo-Sets"
 BASE = "https://vipergirls.to"
-STATE_NAME = "threads.json"
-PROG_PREFIX = "thread_"
+# A second workflow can run in parallel by setting VIPER_LANE=2. Each lane gets
+# its own lock and its own progress files, so the two never fight over state -
+# but they share the same seen-set, so a thread is never delivered twice.
+LANE = os.environ.get("VIPER_LANE", "1").strip() or "1"
+_SUF = "" if LANE == "1" else f"_l{LANE}"
+STATE_NAME = "threads.json"          # shared: dedupe across lanes
+PROG_PREFIX = f"thread{_SUF}_"       # per lane: progress files
 CHAT = os.environ.get("VIPER_CHAT_ID", "") or os.environ.get("TORR_OWNER_ID", "")
 API = _tg.API
 
@@ -127,12 +132,22 @@ def prog_name(tid):
     return f"{PROG_PREFIX}{tid}.json"
 
 
-def get_progress(tid):
+def get_progress(tid, prefix=None):
     try:
-        d = _load(prog_name(tid))
+        d = _load(f"{prefix or PROG_PREFIX}{tid}.json")
         return d if d.get("keys") else None
     except Exception:
         return None
+
+
+def busy_elsewhere(tid):
+    """True if the OTHER lane holds progress for this thread."""
+    for other in ("", "_l2", "_l3"):
+        if other == _SUF:
+            continue
+        if get_progress(tid, prefix=f"thread{other}_"):
+            return True
+    return False
 
 
 def put_progress(tid, keys, sent, head_sent=False):
@@ -228,14 +243,14 @@ def deliver_thread(s, tid, list_title, now, seen):
 
 # ------------------------------------------------------------------ main
 def main():
-    lock = acquire_lock("viper.lock")
+    lock = acquire_lock(f"viper{_SUF}.lock")
     if lock is None:
         print("another run holds the lock, skipping", file=sys.stderr)
         return 0
     try:
         return _run()
     finally:
-        release_lock("viper.lock")
+        release_lock(f"viper{_SUF}.lock")
 
 
 def _run():
@@ -253,8 +268,13 @@ def _run():
 
     # an unfinished thread always goes first
     resumable = [p for p in pending if get_progress(p[0])]
-    fresh = [p for p in pending if not get_progress(p[0])]
-    queue = (resumable + fresh)[:MAX_THREADS]
+    fresh = [p for p in pending
+             if not get_progress(p[0]) and not busy_elsewhere(p[0])]
+    # lane 1 takes the head of the queue, lane 2 the next one, and so on
+    skip = int(LANE) - 1
+    queue = (resumable + fresh)[skip:skip + MAX_THREADS]
+    if not queue and fresh:
+        queue = fresh[:MAX_THREADS]
 
     if len(pending) > len(queue):
         print(f"{len(pending) - len(queue)} threads deferred to the next run",
